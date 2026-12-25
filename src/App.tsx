@@ -5,7 +5,7 @@ import type { MutableRefObject } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import {
-  Bookmark, ChevronLeft, ChevronRight, Expand, LocateFixed,
+  ChevronLeft, ChevronRight, Expand, LocateFixed, LogOut,
   MapPin, Minus, Navigation, Plus, Search, SlidersHorizontal,
   X, Building2, ArrowUpRight,
 } from 'lucide-react'
@@ -17,6 +17,8 @@ import { fetchCommonsTemplePhotographs, fetchWikipediaTempleInfo } from './servi
 import type { TemplePhotograph } from './services/templeRetrieval'
 import { getTempleHistory } from './data/templeHistory'
 import { getTempleTransport, busBookingUrls, googleFlightsUrl, makeMyTripUrl } from './data/templeTransport'
+import { Login } from './components/Login'
+import { Register } from './components/Register'
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
 
@@ -203,7 +205,7 @@ export async function fetchAttractions(lat:number, lng:number, radius=18000, cat
   return promise
 }
 
-function App() {
+function MapApp({ user, onLogout }: { user: string; onLogout: () => void }) {
   const [sidebarWidth,setSidebarWidth] = useState(330)
   const [sidebarCollapsed,setSidebarCollapsed] = useState(false)
   const [query,setQuery] = useState('')
@@ -222,7 +224,6 @@ function App() {
   const [zoom,setZoom] = useState(4.6)
   const [panelState,setPanelState] = useState<'compact'|'expanded'|'maximized'>('expanded')
   const [tab,setTab] = useState('Details')
-  const [saved,setSaved] = useState<Place[]>(() => storage.get('tourrank-saved',[]))
   const [recent,setRecent] = useState<Place[]>(() => storage.get('tourrank-recent',[]))
   const [loadingPlaces] = useState(false)
   const [discoveryError] = useState('')
@@ -232,7 +233,6 @@ function App() {
   const [styleLoading,setStyleLoading] = useState(true)
   const [selected,setSelected] = useState<Place|null>(null)
 
-  useEffect(() => { storage.set('tourrank-saved',saved) }, [saved])
   useEffect(() => { storage.set('tourrank-recent',recent) }, [recent])
   useEffect(() => { localStorage.setItem('tourrank-map-style',mapStyle) }, [mapStyle])
 
@@ -282,20 +282,31 @@ function App() {
     setRecent(prev => [place,...prev.filter(p => p.id !== place.id)].slice(0,30))
   }
 
-  const isSaved = selected ? saved.some(p => p.id === selected.id) : false
-  const toggleSaved = () => {
-    if (!selected) return
-    setSaved(prev => prev.some(p => p.id === selected.id) ? prev.filter(p => p.id !== selected.id) : [selected,...prev])
-  }
-
   const mapRef = useRef<maplibregl.Map | null>(null)
+
+  const navigateToCurrentLocation = () => {
+    if (!navigator.geolocation) return
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const latitude = position.coords.latitude
+        const longitude = position.coords.longitude
+        setCenter([latitude, longitude])
+        setZoom(14)
+        mapRef.current?.flyTo({ center:[longitude, latitude], zoom:14, bearing:0, pitch:0, duration:900 })
+      },
+      () => {
+        setStyleError('Unable to access your current location. Allow location permission and try again.')
+      },
+      { enableHighAccuracy:true, timeout:10000, maximumAge:60000 }
+    )
+  }
 
   return (
     <div className="tourrank-app">
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`} style={{ width: sidebarCollapsed ? 72 : sidebarWidth }}>
         {!sidebarCollapsed && <>
           <header className="brand">
-            <div className="brand-row"><div className="tr-mark">TR</div><div><div className="wordmark">TOURRANK</div><div className="tagline">Discover More. Explore Further.</div></div></div>
+            <div className="brand-row"><div className="tr-mark">TR</div><div><div className="wordmark">TOURRANK</div><div className="tagline">Discover More. Explore Further.</div></div></div><button className="logout-btn" onClick={onLogout} aria-label="Sign out"><LogOut size={16}/><span>Sign out</span></button>
           </header>
           <div className="search-wrap">
             <Search size={17}/>
@@ -346,17 +357,17 @@ function App() {
         </div>
 
         <div className="category-bar"><div className="category-scroll">{categories.map(([name,key,Icon])=><button key={key} className="active" onClick={()=>{setActiveCategory('devotional');setPlaces(JYOTIRLINGAS.map(t=>({id:t.id,name:t.name,lat:t.lat,lng:t.lng,category:'devotional',source:'Canonical Jyotirlinga record',sourceUrl:t.sourceUrl,description:t.description,address:t.address,district:t.district,state:t.state,significance:t.significance,history:t.history,traditionNote:t.traditionNote,officialWebsite:t.officialWebsite,nearestRailway:t.nearestRailway,nearestAirport:t.nearestAirport,roadConnectivity:t.roadConnectivity,accessNote:t.accessNote,lastVerified:t.lastVerified,imageQuery:t.imageQuery}) as Place));setCenter([22.5,79]);setZoom(4.6);mapRef.current?.fitBounds([[6.5,68],[35,97]],{padding:50,duration:900})}}><Icon size={14}/>{name}</button>)}</div></div>
-        <div className="map-controls"><button onClick={()=>mapRef.current?.zoomIn()} aria-label="Zoom in"><Plus size={19}/></button><button onClick={()=>mapRef.current?.zoomOut()} aria-label="Zoom out"><Minus size={19}/></button><span/><button onClick={()=>{if(navigator.geolocation)navigator.geolocation.getCurrentPosition(pos=>{setCenter([pos.coords.latitude,pos.coords.longitude]);setZoom(14);mapRef.current?.flyTo({center:[pos.coords.longitude,pos.coords.latitude],zoom:14})})}} aria-label="Use my location"><LocateFixed size={18}/></button><button onClick={()=>mapRef.current?.flyTo({center:[77.5946,12.9716],zoom:12,bearing:0,pitch:0})} aria-label="Reset map"><Navigation size={18}/></button></div>
+        <div className="map-controls"><button onClick={()=>mapRef.current?.zoomIn()} aria-label="Zoom in"><Plus size={19}/></button><button onClick={()=>mapRef.current?.zoomOut()} aria-label="Zoom out"><Minus size={19}/></button><span/><button onClick={navigateToCurrentLocation} aria-label="Use my location"><LocateFixed size={18}/></button><button onClick={navigateToCurrentLocation} aria-label="Navigate to my current location"><Navigation size={18}/></button></div>
 
         {loadingPlaces && <div className="map-status">Discovering attractions…</div>}
 
-        {selected && <DestinationPanel place={selected} state={panelState} setState={setPanelState} tab={tab} setTab={setTab} saved={isSaved} toggleSaved={toggleSaved} close={()=>setSelected(null)}/>} 
+        {selected && <DestinationPanel place={selected} state={panelState} setState={setPanelState} tab={tab} setTab={setTab} close={()=>setSelected(null)}/>} 
       </main>
     </div>
   )
 }
 
-function DestinationPanel({place,state,setState,tab,setTab,saved,toggleSaved,close}:{place:Place;state:'compact'|'expanded'|'maximized';setState:(s:'compact'|'expanded'|'maximized')=>void;tab:string;setTab:(t:string)=>void;saved:boolean;toggleSaved:()=>void;close:()=>void}) {
+function DestinationPanel({place,state,setState,tab,setTab,close}:{place:Place;state:'compact'|'expanded'|'maximized';setState:(s:'compact'|'expanded'|'maximized')=>void;tab:string;setTab:(t:string)=>void;close:()=>void}) {
   const [wiki,setWiki]=useState<{extract:string;thumbnail?:string;source?:string}|null>(null)
   const [wikiLoading,setWikiLoading] = useState(true)
   const [wikiError,setWikiError] = useState('')
@@ -476,7 +487,6 @@ function DestinationPanel({place,state,setState,tab,setTab,saved,toggleSaved,clo
         <div className="panel-header-photo">{manualHeroUrl?<img src={manualHeroUrl} alt={`Photograph of ${place.name}`} onError={()=>setManualHeroFailed(true)}/>:photosLoading?<div className="image-placeholder"><MapPin size={22}/></div>:photos[0]?.thumb?<img src={photos[0].thumb} alt={`Photograph of ${place.name}`} onError={()=>setPhotos([])}/>:<div className="image-placeholder"><MapPin size={22}/><span>Photograph unavailable</span></div>}</div>
         <div><div className="panel-eyebrow">DEVOTIONAL · {place.source}</div><h2>{place.name}</h2><p><MapPin size={14}/> {place.address || `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`}</p></div>
       </div>
-      <div className="panel-actions"><button className={saved?'saved':''} onClick={toggleSaved} aria-label="Bookmark place"><Bookmark size={18} fill={saved?'currentColor':'none'}/></button></div>
     </div>
     <div className="panel-tabs">{tabs.map(t=><button key={t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t}</button>)}</div>
     <div className="panel-scroll">
@@ -636,6 +646,29 @@ function OpenFreeMap({ mapRef, center, zoom, places, selected, onSelect, styleNa
   }, [center, zoom])
 
   return <div ref={containerRef} className="tourrank-map" aria-label="Interactive map of Karnataka" />
+}
+
+function App() {
+  const [page, setPage] = useState<'login' | 'register' | 'app'>('login')
+  const [user, setUser] = useState<string | null>(null)
+
+  if (page === 'login') {
+    return (
+      <Login
+        onLogin={u => { setUser(u); setPage('app') }}
+        onRegister={() => setPage('register')}
+      />
+    )
+  }
+  if (page === 'register') {
+    return (
+      <Register
+        onRegister={() => setPage('app')}
+        onBackToLogin={() => setPage('login')}
+      />
+    )
+  }
+  return <MapApp user={user} onLogout={() => { setUser(null); setPage('login') }} />
 }
 
 export default App
